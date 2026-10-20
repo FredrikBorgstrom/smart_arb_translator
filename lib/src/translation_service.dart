@@ -14,7 +14,7 @@ import 'package:smart_arb_translator/src/models/local_llm_options.dart';
 import 'package:smart_arb_translator/src/models/translation_resource.dart';
 import 'package:smart_arb_translator/src/utils.dart';
 
-/// Service class for translation through Google, OpenAI, local LLMs, or Codex.
+/// Service class for translation through Google, OpenAI, local LLMs, Codex, or Claude.
 ///
 /// This class provides static methods for translating text content and managing
 /// translation workflows for ARB (Application Resource Bundle) files.
@@ -81,9 +81,10 @@ class TranslationService {
   }) async {
     switch (translationService) {
       case 'codex':
+      case 'claude':
         if (codexOptions == null) {
           throw ArgumentError(
-            'CodexOptions are required when translation_service is "codex"',
+            'CodexOptions are required when translation_service is "$translationService"',
           );
         }
         final resources = List<TranslationResource>.generate(
@@ -163,15 +164,16 @@ class TranslationService {
     http.Client? client,
   }) async {
     if (resources.isEmpty) return const [];
-    if (translationService == 'codex') {
+    if (CodexOptions.isAgentCliService(translationService)) {
       if (codexOptions == null) {
         throw ArgumentError(
-          'CodexOptions are required when translation_service is "codex"',
+          'CodexOptions are required when translation_service is "$translationService"',
         );
       }
+      final label = codexOptions.engine.label;
       final targetLanguage = (parameters['target'] as String?)?.trim();
       if (targetLanguage == null || targetLanguage.isEmpty) {
-        throw ArgumentError('Target language is required for Codex translation.');
+        throw ArgumentError('Target language is required for $label translation.');
       }
       final sourceLanguage = (parameters['source'] as String?)?.trim();
       final translationContext = (parameters['translation_context'] as String?)?.trim();
@@ -188,24 +190,24 @@ class TranslationService {
             translationContext: translationContext,
             options: codexOptions,
             retryFeedback: lastFormatError?.message,
-            runner: codexRunner ?? const CodexCliRunner(),
+            runner: codexRunner ?? CodexTranslationService.defaultRunnerFor(codexOptions),
           );
           final restoredTranslations = _restoreOpenAiPlaceholders(
             rawResults.map((result) => result.translation).toList(growable: false),
             preparedTexts.placeholderTokensByText,
-            providerLabel: 'Codex',
+            providerLabel: label,
           );
           _assertStructuredIcuIntegrity(
             resources: resources,
             translations: restoredTranslations,
-            providerLabel: 'Codex',
+            providerLabel: label,
           );
           _assertTranslationsLikelyLocalized(
             translations: restoredTranslations,
             promptTexts: preparedTexts.promptTexts,
             placeholderTokensByText: preparedTexts.placeholderTokensByText,
             targetLanguage: targetLanguage,
-            providerLabel: 'Codex',
+            providerLabel: label,
           );
           return List<TranslationResult>.generate(
             resources.length,
@@ -221,13 +223,13 @@ class TranslationService {
           // A stalled or failed run is usually transient: retry once, then let
           // the caller skip this locale instead of aborting the whole job.
           if (attempt == 1) throw CodexLocaleUnavailable(targetLanguage, error);
-          print('  ⚠ Codex timed out for $targetLanguage; retrying once.');
+          print('  ⚠ $label timed out for $targetLanguage; retrying once.');
         } on CodexRunFailure catch (error) {
           if (attempt == 1) throw CodexLocaleUnavailable(targetLanguage, error);
-          print('  ⚠ Codex failed for $targetLanguage; retrying once.');
+          print('  ⚠ $label failed for $targetLanguage; retrying once.');
         }
       }
-      throw lastFormatError ?? const FormatException('Codex returned invalid translations.');
+      throw lastFormatError ?? FormatException('$label returned invalid translations.');
     }
     if (translationService == 'google_llm') {
       if (projectId == null || projectId.trim().isEmpty) {
@@ -1121,6 +1123,7 @@ class TranslationService {
     CodexRunner? codexRunner,
   }) async {
     if (resources.isEmpty || targetLocales.isEmpty) return const {};
+    final label = codexOptions.engine.label;
     final protectedTexts = resources.map(_protectStructuredResourcePlaceholders).toList(growable: false);
     final preparedTexts = _prepareOpenAiTexts(protectedTexts);
     final Map<String, List<TranslationResult>> rawByLocale;
@@ -1132,16 +1135,16 @@ class TranslationService {
         sourceLocale: sourceLocale,
         translationContext: translationContext?.trim(),
         options: codexOptions,
-        runner: codexRunner ?? const CodexCliRunner(),
+        runner: codexRunner ?? CodexTranslationService.defaultRunnerFor(codexOptions),
       );
     } on TimeoutException catch (error) {
-      print('  ⚠ Codex batch run failed ($error); translating locales individually.');
+      print('  ⚠ $label batch run failed ($error); translating locales individually.');
       return const {};
     } on CodexRunFailure catch (error) {
-      print('  ⚠ Codex batch run failed ($error); translating locales individually.');
+      print('  ⚠ $label batch run failed ($error); translating locales individually.');
       return const {};
     } on FormatException catch (error) {
-      print('  ⚠ Codex batch run failed ($error); translating locales individually.');
+      print('  ⚠ $label batch run failed ($error); translating locales individually.');
       return const {};
     }
 
@@ -1151,22 +1154,22 @@ class TranslationService {
         final restored = _restoreOpenAiPlaceholders(
           entry.value.map((result) => result.translation).toList(growable: false),
           preparedTexts.placeholderTokensByText,
-          providerLabel: 'Codex',
+          providerLabel: label,
         );
-        _assertStructuredIcuIntegrity(resources: resources, translations: restored, providerLabel: 'Codex');
+        _assertStructuredIcuIntegrity(resources: resources, translations: restored, providerLabel: label);
         _assertTranslationsLikelyLocalized(
           translations: restored,
           promptTexts: preparedTexts.promptTexts,
           placeholderTokensByText: preparedTexts.placeholderTokensByText,
           targetLanguage: entry.key,
-          providerLabel: 'Codex',
+          providerLabel: label,
         );
         validated[entry.key] = List<TranslationResult>.generate(
           resources.length,
           (index) => TranslationResult(id: resources[index].id, translation: restored[index]),
         );
       } on FormatException catch (error) {
-        print('  ⚠ Codex batch output for ${entry.key} was rejected ($error); translating it individually.');
+        print('  ⚠ $label batch output for ${entry.key} was rejected ($error); translating it individually.');
       }
     }
     return validated;

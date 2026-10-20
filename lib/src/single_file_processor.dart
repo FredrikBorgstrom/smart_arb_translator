@@ -444,20 +444,23 @@ class SingleFileProcessor {
           ),
         )
         .toList(growable: false);
+    final agentEngine = AgentCliEngine.forService(translationService);
     final model = translationService == 'local_llm'
         ? (localLlmOptions?.model ?? '')
-        : translationService == 'codex'
+        : agentEngine != null
             ? (codexOptions?.cacheIdentity ?? '')
             : openaiModel;
     final endpointClass = translationService == 'local_llm'
         ? '${localLlmOptions?.endpoint.scheme}://${localLlmOptions?.endpoint.host}'
-        : translationService == 'codex'
-            ? 'codex-cli'
+        : agentEngine != null
+            ? agentEngine.endpointClass
             : translationService == 'openai'
                 ? 'https://api.openai.com'
                 : 'google-translation-api';
-    final promptVersion =
-        translationService == 'codex' ? CodexTranslationService.promptVersion : TranslationFingerprint.algorithmVersion;
+    final promptVersion = agentEngine != null
+        ? CodexTranslationService.promptVersionFor(agentEngine)
+        : TranslationFingerprint.algorithmVersion;
+    final keepOtherProviders = agentEngine != null && codexOptions?.keepTranslationsOnProviderChange == true;
     final reviewed = ReviewedOverlay.load(
       rootDirectory: reviewedTranslationsDir,
       locale: languageCode,
@@ -499,6 +502,16 @@ class SingleFileProcessor {
             record['sourceFingerprint'] == sourceFingerprint &&
             record['contextFingerprint'] == contextFingerprint) {
           resolved[resource.id] = cached;
+        } else if (cached != null &&
+            keepOtherProviders &&
+            record is Map<String, dynamic> &&
+            record['sourceFingerprint'] == sourceFingerprint &&
+            _matchesWithRecordedProvider(record, resource, translationContext)) {
+          // Same source and context, made by another provider: keep it and its
+          // provenance, so it is not re-translated just because the provider changed.
+          resolved[resource.id] = cached;
+          nextProvenance[resource.id] = record;
+          continue;
         } else if (manualOnly) {
           missing.add(
             MissingManualCoverage(languageCode, sourceTopic, resource.id),
@@ -522,6 +535,31 @@ class SingleFileProcessor {
     }
     if (missing.isNotEmpty) throw ManualCoverageException(missing);
     return _LanguagePlan(resolved, providerResources, nextProvenance, previousProvenance);
+  }
+
+  /// Whether [record]'s context fingerprint still holds when recomputed with the
+  /// provider, endpoint, model and prompt version it was translated with.
+  static bool _matchesWithRecordedProvider(
+    Map<String, dynamic> record,
+    TranslationResource resource,
+    String? translationContext,
+  ) {
+    final provider = record['provider'];
+    final endpointClass = record['endpointClass'];
+    final model = record['model'];
+    final promptVersion = record['promptVersion'];
+    if (provider is! String || endpointClass is! String || model is! String || promptVersion is! String) {
+      return false;
+    }
+    return record['contextFingerprint'] ==
+        TranslationFingerprint.cacheContext(
+          resource,
+          translationContext: translationContext,
+          provider: provider,
+          endpointClass: endpointClass,
+          model: model,
+          promptVersion: promptVersion,
+        );
   }
 
   static Future<_TranslatedFileResult> _translateLanguageForFile({
@@ -577,7 +615,9 @@ class SingleFileProcessor {
           providerResources.where((resource) => !resolved.containsKey(resource.id)).toList(growable: false);
     }
     if (providerResources.isNotEmpty) {
-      if (translationService == 'openai' || translationService == 'local_llm' || translationService == 'codex') {
+      if (translationService == 'openai' ||
+          translationService == 'local_llm' ||
+          CodexOptions.isAgentCliService(translationService)) {
         List<TranslationResult> results;
         try {
           results = await TranslationService.translateResources(

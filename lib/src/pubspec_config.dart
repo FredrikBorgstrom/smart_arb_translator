@@ -103,7 +103,20 @@ class PubspecConfig {
   final int? codexMaxAgents;
 
   /// All-locale Codex batch threshold in resources; 0 disables batching.
+  /// Also used by the Claude provider, like [codexTimeoutSeconds].
   final int? codexBatchMaxResources;
+
+  /// Claude Code CLI executable or absolute path.
+  final String? claudeExecutable;
+
+  /// Optional Claude model override.
+  final String? claudeModel;
+
+  /// Optional Claude effort override.
+  final String? claudeEffort;
+
+  /// Keep translations made by another provider when only the provider changed.
+  final bool? keepTranslationsOnProviderChange;
 
   /// OpenAI-compatible chat-completions URL for `local_llm`.
   final String? localLlmUrl;
@@ -176,6 +189,10 @@ class PubspecConfig {
     this.codexTimeoutSeconds,
     this.codexMaxAgents,
     this.codexBatchMaxResources,
+    this.claudeExecutable,
+    this.claudeModel,
+    this.claudeEffort,
+    this.keepTranslationsOnProviderChange,
     this.localLlmUrl,
     this.localLlmModel,
     this.localLlmJsonMode,
@@ -257,6 +274,10 @@ class PubspecConfig {
         ),
         codexMaxAgents: _parsePositiveInt(config['codex_max_agents']),
         codexBatchMaxResources: _parseNonNegativeInt(config['codex_batch_max_resources']),
+        claudeExecutable: config['claude_executable'] as String?,
+        claudeModel: config['claude_model'] as String?,
+        claudeEffort: config['claude_effort'] as String?,
+        keepTranslationsOnProviderChange: config['keep_translations_on_provider_change'] as bool?,
         localLlmUrl: config['local_llm_url'] as String?,
         localLlmModel: config['local_llm_model'] as String?,
         localLlmJsonMode: config['local_llm_json_mode'] as bool?,
@@ -364,6 +385,10 @@ class PubspecConfig {
         codexTimeoutSeconds != null ||
         codexMaxAgents != null ||
         codexBatchMaxResources != null ||
+        claudeExecutable != null ||
+        claudeModel != null ||
+        claudeEffort != null ||
+        keepTranslationsOnProviderChange != null ||
         localLlmUrl != null ||
         localLlmModel != null ||
         localLlmJsonMode != null ||
@@ -411,6 +436,10 @@ class PubspecConfig {
         'codexTimeoutSeconds: $codexTimeoutSeconds, '
         'codexMaxAgents: $codexMaxAgents, '
         'codexBatchMaxResources: $codexBatchMaxResources, '
+        'claudeExecutable: $claudeExecutable, '
+        'claudeModel: $claudeModel, '
+        'claudeEffort: $claudeEffort, '
+        'keepTranslationsOnProviderChange: $keepTranslationsOnProviderChange, '
         'localLlmUrl: $localLlmUrl, '
         'localLlmModel: $localLlmModel, '
         'localLlmJsonMode: $localLlmJsonMode, '

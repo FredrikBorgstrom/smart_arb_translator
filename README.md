@@ -375,6 +375,35 @@ Translator never downloads or selects a model automatically. Keep
 `parallel_translations: 1` unless the local runtime can load and execute
 multiple model requests safely.
 
+
+### 6. Claude
+
+Use `translation_service: claude` to run translations through the locally
+installed Claude Code CLI (`claude -p`), signed in once with `claude auth login`.
+It uses the same schema-constrained requests, placeholder and ICU validation,
+all-locale batching, retries and skipping as the Codex provider. Claude drafts
+every translation and then reviews it as an independent editor in the same run;
+it runs without tools or a saved session.
+
+```yaml
+smart_arb_translator:
+  translation_service: claude
+  claude_executable: claude     # Or an absolute executable path
+  claude_model: opus            # Optional; omit to use the Claude Code default
+  claude_effort: high           # Optional: low, medium, high, xhigh or max
+  codex_timeout_seconds: 900    # Shared by Codex and Claude
+  codex_batch_max_resources: 20 # Shared by Codex and Claude
+  keep_translations_on_provider_change: true
+```
+
+#### Switching providers
+
+The cache records which provider and model made each translation, so changing
+`translation_service` or the model normally translates every string again. With
+`keep_translations_on_provider_change: true` (Codex and Claude), a translation
+whose source text and context are unchanged is kept as it is, with its original
+provenance; only new and changed strings go to the new provider.
+
 ### Local-model benchmark
 
 Run the explicitly invoked benchmark tool only after a local model is already
@@ -683,6 +712,10 @@ All options can be configured in `pubspec.yaml` under the `smart_arb_translator`
 | `--codex_timeout_seconds` | Timeout for one Codex orchestration run | `900` | `codex_timeout_seconds` |
 | `--codex_max_agents` | Maximum active child agents in a Codex job; minimum 2 | `3` | `codex_max_agents` |
 | `--codex_batch_max_resources` | Translate changes of up to this many resources for all locales in one Codex run; `0` disables | `20` | `codex_batch_max_resources` |
+| `--claude_executable` | Claude Code CLI executable name or absolute path | `claude` | `claude_executable` |
+| `--claude_model` | Optional Claude model override | Signed-in Claude Code default | `claude_model` |
+| `--claude_effort` | Optional Claude effort override | Claude Code default | `claude_effort` |
+| `--[no-]keep_translations_on_provider_change` | With `codex` or `claude`, keep unchanged translations made by another provider or model | `false` | `keep_translations_on_provider_change` |
 | `--local_llm_url` | OpenAI-compatible local chat-completions endpoint or base URL | `http://127.0.0.1:11434/v1/chat/completions` | `local_llm_url` |
 | `--local_llm_model` | Model identifier exposed by the local runtime; required for `local_llm` | - | `local_llm_model` |
 | `--[no-]local_llm_json_mode` | Request JSON mode through `response_format` | `true` | `local_llm_json_mode` |

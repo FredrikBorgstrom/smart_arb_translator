@@ -28,6 +28,7 @@ class ArbTranslatorArgumentParser {
     'openai',
     'local_llm',
     'codex',
+    'claude',
   };
   static const _sourceArb = 'source_arb';
   static const _sourceDir = 'source_dir';
@@ -59,6 +60,10 @@ class ArbTranslatorArgumentParser {
   static const _codexTimeoutSeconds = 'codex_timeout_seconds';
   static const _codexMaxAgents = 'codex_max_agents';
   static const _codexBatchMaxResources = 'codex_batch_max_resources';
+  static const _claudeExecutable = 'claude_executable';
+  static const _claudeModel = 'claude_model';
+  static const _claudeEffort = 'claude_effort';
+  static const _keepTranslationsOnProviderChange = 'keep_translations_on_provider_change';
   static const _localLlmUrl = 'local_llm_url';
   static const _localLlmModel = 'local_llm_model';
   static const _localLlmJsonMode = 'local_llm_json_mode';
@@ -175,7 +180,7 @@ class ArbTranslatorArgumentParser {
       ..addOption(
         _translationService,
         help:
-            'translation service to use: "google_basic" (v2), "google_nmt" (v2 with model=nmt), "google_llm" (v3), "openai", "local_llm", or "codex"',
+            'translation service to use: "google_basic" (v2), "google_nmt" (v2 with model=nmt), "google_llm" (v3), "openai", "local_llm", "codex", or "claude"',
         allowed: _supportedTranslationServices,
         defaultsTo: 'google_basic',
       )
@@ -229,8 +234,27 @@ class ArbTranslatorArgumentParser {
       )
       ..addOption(
         _codexBatchMaxResources,
-        help: 'translate changes of at most this many resources for all locales in one Codex run; 0 disables',
+        help: 'translate changes of at most this many resources for all locales in one Codex or Claude run; 0 disables',
         defaultsTo: CodexOptions.defaultBatchMaxResources.toString(),
+      )
+      ..addOption(
+        _claudeExecutable,
+        help: 'Claude Code CLI executable or absolute path used when translation_service=claude',
+        defaultsTo: CodexOptions.defaultClaudeExecutable,
+      )
+      ..addOption(
+        _claudeModel,
+        help: 'optional Claude model; omitted to use the signed-in Claude Code default',
+      )
+      ..addOption(
+        _claudeEffort,
+        help: 'optional Claude effort override',
+        allowed: CodexOptions.allowedClaudeEfforts.toList(),
+      )
+      ..addFlag(
+        _keepTranslationsOnProviderChange,
+        help: 'with codex or claude, keep existing translations of unchanged strings made by another provider or model',
+        defaultsTo: false,
       )
       ..addOption(
         _localLlmUrl,
@@ -316,6 +340,28 @@ class ArbTranslatorArgumentParser {
     final parsed = int.tryParse(trimmed);
     if (parsed == null || parsed < 1) return defaultParallelTranslations;
     return parsed;
+  }
+
+  /// Builds the Codex or Claude options from parsed arguments, or null for
+  /// other providers and manual-only runs.
+  static CodexOptions? agentCliOptions(
+    dynamic result, {
+    required String translationService,
+    required bool manualOnly,
+  }) {
+    final engine = AgentCliEngine.forService(translationService);
+    if (engine == null || manualOnly) return null;
+    final claude = engine == AgentCliEngine.claude;
+    return CodexOptions.fromConfig(
+      engine: engine,
+      executable: result[claude ? _claudeExecutable : _codexExecutable] as String?,
+      model: result[claude ? _claudeModel : _codexModel] as String?,
+      reasoningEffort: result[claude ? _claudeEffort : _codexReasoningEffort] as String?,
+      timeoutSeconds: parseCodexTimeoutSeconds(result[_codexTimeoutSeconds]),
+      maxAgents: parseCodexMaxAgents(result[_codexMaxAgents]),
+      batchMaxResources: parseCodexBatchMaxResources(result[_codexBatchMaxResources]),
+      keepTranslationsOnProviderChange: result[_keepTranslationsOnProviderChange] as bool? ?? false,
+    );
   }
 
   static int parseCodexTimeoutSeconds(dynamic raw) {
@@ -482,6 +528,9 @@ class ArbTranslatorArgumentParser {
     final codexBatchMaxResources = parseCodexBatchMaxResources(
       mergedResult[_codexBatchMaxResources],
     );
+    final claudeExecutable = (mergedResult[_claudeExecutable] as String?)?.trim();
+    final claudeModel = (mergedResult[_claudeModel] as String?)?.trim();
+    final claudeEffort = (mergedResult[_claudeEffort] as String?)?.trim();
     final localLlmUrl = (mergedResult[_localLlmUrl] as String?)?.trim() ?? LocalLlmOptions.defaultEndpoint;
     final localLlmModel = (mergedResult[_localLlmModel] as String?)?.trim();
     final localLlmJsonMode = mergedResult[_localLlmJsonMode] as bool? ?? true;
@@ -573,12 +622,14 @@ class ArbTranslatorArgumentParser {
       }
     }
 
-    if (translationService == 'codex' && !manualOnly) {
+    if (CodexOptions.isAgentCliService(translationService) && !manualOnly) {
+      final claude = translationService == 'claude';
       try {
         CodexOptions.fromConfig(
-          executable: codexExecutable,
-          model: codexModel,
-          reasoningEffort: codexReasoningEffort,
+          engine: claude ? AgentCliEngine.claude : AgentCliEngine.codex,
+          executable: claude ? claudeExecutable : codexExecutable,
+          model: claude ? claudeModel : codexModel,
+          reasoningEffort: claude ? claudeEffort : codexReasoningEffort,
           timeoutSeconds: codexTimeoutSeconds,
           maxAgents: codexMaxAgents,
           batchMaxResources: codexBatchMaxResources,
@@ -665,6 +716,12 @@ class ArbTranslatorArgumentParser {
     if (pubspecConfig.codexBatchMaxResources != null) {
       mergedOptions[_codexBatchMaxResources] = pubspecConfig.codexBatchMaxResources;
     }
+    if (pubspecConfig.claudeExecutable != null) mergedOptions[_claudeExecutable] = pubspecConfig.claudeExecutable;
+    if (pubspecConfig.claudeModel != null) mergedOptions[_claudeModel] = pubspecConfig.claudeModel;
+    if (pubspecConfig.claudeEffort != null) mergedOptions[_claudeEffort] = pubspecConfig.claudeEffort;
+    if (pubspecConfig.keepTranslationsOnProviderChange != null) {
+      mergedOptions[_keepTranslationsOnProviderChange] = pubspecConfig.keepTranslationsOnProviderChange;
+    }
     if (pubspecConfig.localLlmUrl != null) {
       mergedOptions[_localLlmUrl] = pubspecConfig.localLlmUrl;
     }
@@ -720,6 +777,8 @@ class ArbTranslatorArgumentParser {
     mergedOptions[_codexTimeoutSeconds] ??= CodexOptions.defaultTimeoutSeconds.toString();
     mergedOptions[_codexMaxAgents] ??= CodexOptions.defaultMaxAgents.toString();
     mergedOptions[_codexBatchMaxResources] ??= CodexOptions.defaultBatchMaxResources.toString();
+    mergedOptions[_claudeExecutable] ??= CodexOptions.defaultClaudeExecutable;
+    mergedOptions[_keepTranslationsOnProviderChange] ??= false;
     mergedOptions[_localLlmUrl] ??= LocalLlmOptions.defaultEndpoint;
     mergedOptions[_localLlmJsonMode] ??= true;
     mergedOptions[_localLlmTimeoutSeconds] ??= LocalLlmOptions.defaultTimeoutSeconds.toString();
@@ -959,7 +1018,7 @@ class ArbTranslatorArgumentParser {
 
     config[_languageCodes] = languageCodes;
 
-    if (service == 'google_llm' || service == 'openai' || service == 'local_llm' || service == 'codex') {
+    if (service == 'google_llm' || service == 'openai' || service == 'local_llm' || service == 'codex' || service == 'claude') {
       print(
         '\nOptional: add translation context/style guide (leave blank to skip): ',
       );
@@ -1126,6 +1185,10 @@ class ArbTranslatorArgumentParser {
       'codex_timeout_seconds:',
       'codex_max_agents:',
       'codex_batch_max_resources:',
+      'claude_executable:',
+      'claude_model:',
+      'claude_effort:',
+      'keep_translations_on_provider_change:',
       'local_llm_url:',
       'local_llm_model:',
       'local_llm_json_mode:',
@@ -1239,6 +1302,10 @@ class ArbTranslatorArgumentParser {
   static String get codexTimeoutSeconds => _codexTimeoutSeconds;
   static String get codexMaxAgents => _codexMaxAgents;
   static String get codexBatchMaxResources => _codexBatchMaxResources;
+  static String get claudeExecutable => _claudeExecutable;
+  static String get claudeModel => _claudeModel;
+  static String get claudeEffort => _claudeEffort;
+  static String get keepTranslationsOnProviderChange => _keepTranslationsOnProviderChange;
   static String get localLlmUrl => _localLlmUrl;
   static String get localLlmModel => _localLlmModel;
   static String get localLlmJsonMode => _localLlmJsonMode;

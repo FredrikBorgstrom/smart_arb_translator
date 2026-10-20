@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-10-20
+
+### Added
+
+- `translation_service: claude` translates through the signed-in Claude Code CLI (`claude -p` with a JSON schema, no tools, no saved session), configured with `claude_executable`, `claude_model` and `claude_effort`. It shares the Codex provider's validation, all-locale batching, timeouts, retries and skipping.
+- `keep_translations_on_provider_change` keeps cached translations whose source and context are unchanged when the provider or model changes, so switching providers translates only new and changed strings.
+
 ## [1.11.1] - 2026-09-27
 
 ### Fixed

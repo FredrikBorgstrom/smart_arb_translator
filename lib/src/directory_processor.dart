@@ -468,7 +468,10 @@ class DirectoryProcessor {
     final previousDocument = previousSourceFiles[relativePath];
 
     final prefetchedByLocale =
-        translationService == 'codex' && codexOptions != null && codexOptions.batchMaxResources > 0 && !manualOnly
+        CodexOptions.isAgentCliService(translationService) &&
+                codexOptions != null &&
+                codexOptions.batchMaxResources > 0 &&
+                !manualOnly
             ? await _prefetchCodexBatch(
                 arbFile: arbFile,
                 languageCodes: languageCodes,
@@ -542,7 +545,7 @@ class DirectoryProcessor {
           languageCode: languageCode,
           fileExt: fileExt,
         ),
-        translationService: 'codex',
+        translationService: codexOptions.engine.serviceName,
         translationContext: translationContext,
         codexOptions: codexOptions,
         reviewedTranslationsDir: reviewedTranslationsDir,
@@ -561,7 +564,7 @@ class DirectoryProcessor {
     final locales = pendingByLocale.keys.toList(growable: false);
     print(
       '• Translating ${resourcesById.length} resource(s) from ${path.basename(arbFile.path)} '
-      'into ${locales.length} locales in one Codex run',
+      'into ${locales.length} locales in one ${codexOptions.engine.label} run',
     );
     final sourceLocale = ArbDocument.decode(arbFile.readAsStringSync()).locale;
     final results = await TranslationService.translateCodexBatch(

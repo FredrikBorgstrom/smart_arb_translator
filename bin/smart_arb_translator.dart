@@ -11,7 +11,6 @@ import 'package:smart_arb_translator/src/console_utils.dart';
 import 'package:smart_arb_translator/src/directory_processor.dart';
 import 'package:smart_arb_translator/src/localization_validator.dart';
 import 'package:smart_arb_translator/src/models/arb_document.dart';
-import 'package:smart_arb_translator/src/models/codex_options.dart';
 import 'package:smart_arb_translator/src/models/local_llm_options.dart';
 import 'package:smart_arb_translator/src/models/translation_resource.dart';
 import 'package:smart_arb_translator/src/reviewed_overlay.dart';
@@ -140,22 +139,11 @@ void main(List<String> args) async {
           profile: result[ArbTranslatorArgumentParser.localLlmProfile] as String? ?? 'openai_chat_json',
         )
       : null;
-  final codexOptions = translationService == 'codex' && !manualOnly
-      ? CodexOptions.fromConfig(
-          executable: result[ArbTranslatorArgumentParser.codexExecutable] as String?,
-          model: result[ArbTranslatorArgumentParser.codexModel] as String?,
-          reasoningEffort: result[ArbTranslatorArgumentParser.codexReasoningEffort] as String?,
-          timeoutSeconds: ArbTranslatorArgumentParser.parseCodexTimeoutSeconds(
-            result[ArbTranslatorArgumentParser.codexTimeoutSeconds],
-          ),
-          maxAgents: ArbTranslatorArgumentParser.parseCodexMaxAgents(
-            result[ArbTranslatorArgumentParser.codexMaxAgents],
-          ),
-          batchMaxResources: ArbTranslatorArgumentParser.parseCodexBatchMaxResources(
-            result[ArbTranslatorArgumentParser.codexBatchMaxResources],
-          ),
-        )
-      : null;
+  final codexOptions = ArbTranslatorArgumentParser.agentCliOptions(
+    result,
+    translationService: translationService,
+    manualOnly: manualOnly,
+  );
   final translationContext = _readTranslationContext(
     result[ArbTranslatorArgumentParser.translationContext] as String?,
     result[ArbTranslatorArgumentParser.translationContextFile] as String?,
