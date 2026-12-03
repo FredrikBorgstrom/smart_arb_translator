@@ -28,23 +28,32 @@ class CacheCleanupResult {
   bool get hasChanges => totalRemoved > 0;
 }
 
+/// Builds the per-locale aggregate cache file name, mirroring the naming
+/// convention of the directory processor: `intl_it.arb` for the legacy
+/// `intl_` prefix, `app_it.arb` for `app`, `it.arb` when empty.
+String localeCacheFileName(String outputFileName, String languageCode) {
+  if (outputFileName.isEmpty) return '$languageCode.arb';
+  if (outputFileName.endsWith('_')) return '$outputFileName$languageCode.arb';
+  return '${outputFileName}_$languageCode.arb';
+}
+
 class CacheCleanupService {
   static CacheCleanupResult cleanCorruptedCache({
     required String cacheDirectory,
     Set<String>? locales,
     bool dryRun = false,
+    String? sourceDirectory,
+    String outputFileName = 'intl_',
   }) {
     final cacheDir = Directory(path.normalize(path.absolute(cacheDirectory)));
     if (!cacheDir.existsSync()) {
       throw ArgumentError('Cache directory does not exist: ${cacheDir.path}');
     }
 
-    final englishFile = File(path.join(cacheDir.path, 'en', 'intl_en.arb'));
-    if (!englishFile.existsSync()) {
-      throw ArgumentError('English cache file not found: ${englishFile.path}');
-    }
-
-    final sourceDocument = ArbDocument.decode(englishFile.readAsStringSync());
+    final sourceDocument = _resolveSourceDocument(
+      cacheDir: cacheDir,
+      sourceDirectory: sourceDirectory,
+    );
     final removedKeysByLocale = <String, List<String>>{};
 
     final localeDirs = cacheDir
@@ -57,7 +66,7 @@ class CacheCleanupService {
 
     for (final localeDir in localeDirs) {
       final locale = path.basename(localeDir.path);
-      final cacheFile = File(path.join(localeDir.path, 'intl_$locale.arb'));
+      final cacheFile = File(path.join(localeDir.path, localeCacheFileName(outputFileName, locale)));
       if (!cacheFile.existsSync()) {
         continue;
       }
@@ -99,6 +108,91 @@ class CacheCleanupService {
       dryRun: dryRun,
     );
   }
+
+  /// Removes cached translations that still contain a placeholder sentinel
+  /// fragment. Such text is always corrupted, because the sentinel is an
+  /// internal stand-in that restoration must replace with the real
+  /// placeholder, so this pass needs no English source comparison and no
+  /// `en` cache file.
+  static CacheCleanupResult removeCorruptedCachedTranslations({
+    required String cacheDirectory,
+    required String outputFileName,
+    Iterable<String>? locales,
+  }) {
+    final cacheDir = Directory(path.normalize(path.absolute(cacheDirectory)));
+    if (!cacheDir.existsSync()) {
+      return const CacheCleanupResult(removedKeysByLocale: {}, dryRun: false);
+    }
+
+    final corrupted = RegExp(r'smart_arb_ph', caseSensitive: false);
+    final removedKeysByLocale = <String, List<String>>{};
+
+    final localeDirs = cacheDir
+        .listSync()
+        .whereType<Directory>()
+        .where((dir) => path.basename(dir.path) != 'en')
+        .where((dir) => locales == null || locales.contains(path.basename(dir.path)))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+
+    for (final localeDir in localeDirs) {
+      final locale = path.basename(localeDir.path);
+      final cacheFile = File(path.join(localeDir.path, localeCacheFileName(outputFileName, locale)));
+      if (!cacheFile.existsSync()) {
+        continue;
+      }
+
+      final localizedDocument = ArbDocument.decode(cacheFile.readAsStringSync());
+      final removedKeys = localizedDocument.resources.entries
+          .where((entry) => corrupted.hasMatch(entry.value.text))
+          .map((entry) => entry.key)
+          .toList();
+      if (removedKeys.isEmpty) {
+        continue;
+      }
+
+      removedKeysByLocale[locale] = removedKeys;
+      final updatedResources = <String, ArbResource>{...localizedDocument.resources};
+      for (final key in removedKeys) {
+        updatedResources.remove(key);
+      }
+      cacheFile.writeAsStringSync(localizedDocument.copyWith(resources: updatedResources).encode());
+    }
+
+    return CacheCleanupResult(
+      removedKeysByLocale: removedKeysByLocale,
+      dryRun: false,
+    );
+  }
+}
+
+ArbDocument _resolveSourceDocument({
+  required Directory cacheDir,
+  String? sourceDirectory,
+}) {
+  final englishFile = File(path.join(cacheDir.path, 'en', 'intl_en.arb'));
+  if (englishFile.existsSync()) {
+    return ArbDocument.decode(englishFile.readAsStringSync());
+  }
+  if (sourceDirectory != null) {
+    final sourceDir = Directory(path.normalize(path.absolute(sourceDirectory)));
+    if (sourceDir.existsSync()) {
+      final resources = <String, ArbResource>{};
+      final arbFiles = sourceDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.toLowerCase().endsWith('.arb'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final file in arbFiles) {
+        resources.addAll(ArbDocument.decode(file.readAsStringSync()).resources);
+      }
+      return ArbDocument.empty(locale: 'en', resources: resources);
+    }
+  }
+  throw ArgumentError(
+    'English source not found: expected ${englishFile.path} or a source directory with ARB files.',
+  );
 }
 
 bool _isPotentiallyAffectedSource(ArbResource sourceResource) {

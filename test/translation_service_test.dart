@@ -319,6 +319,77 @@ void main() {
       expect(result, ['Sviluppato da {company} in {country}']);
     });
 
+    test('translateTexts normalizes a sentinel glued to the previous token with lost leading underscores',
+        () async {
+      final sourceText = '<span><span class="notranslate">count</span> <span class="notranslate">rounds</span></span>';
+
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          '{"choices":[{"message":{"content":"{\\"translations\\":[\\"__SMART_ARB_PH_0__SMART_ARB_PH_1__\\"]}"}}]}',
+          200,
+        );
+      });
+
+      final result = await TranslationService.translateTexts(
+        translateList: [sourceText],
+        parameters: {
+          'key': 'openai-key',
+          'target': 'it',
+        },
+        translationService: 'openai',
+        client: mockClient,
+      );
+
+      expect(result, ['{count}{rounds}']);
+    });
+
+    test('translateTexts normalizes a sentinel missing both leading underscores', () async {
+      final sourceText = '<span>Welcome <span class="notranslate">count</span></span>';
+
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          '{"choices":[{"message":{"content":"{\\"translations\\":[\\"Välkommen SMART_ARB_PH_0__\\"]}"}}]}',
+          200,
+        );
+      });
+
+      final result = await TranslationService.translateTexts(
+        translateList: [sourceText],
+        parameters: {
+          'key': 'openai-key',
+          'target': 'sv',
+        },
+        translationService: 'openai',
+        client: mockClient,
+      );
+
+      expect(result, ['Välkommen {count}']);
+    });
+
+    test('translateTexts rejects a translation that leaves a corrupted sentinel fragment', () async {
+      final sourceText = '<span><span class="notranslate">count</span> <span class="notranslate">rounds</span></span>';
+
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          '{"choices":[{"message":{"content":"{\\"translations\\":[\\"__SMART_ARB_PH_0__ extra __SMART_ARB_PH_1__ SMART_ARB_PH_1\\"]}"}}]}',
+          200,
+        );
+      });
+
+      expect(
+        () => TranslationService.translateTexts(
+          translateList: [sourceText],
+          parameters: {
+            'key': 'openai-key',
+            'target': 'it',
+          },
+          translationService: 'openai',
+          client: mockClient,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
     test('translateTexts throws when openai changes placeholder tokens', () async {
       final sourceText = '<span>Developed by <span class="notranslate">company</span></span>';
 

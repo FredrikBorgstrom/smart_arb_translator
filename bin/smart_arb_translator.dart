@@ -37,6 +37,8 @@ void main(List<String> args) async {
         .where((e) => e.isNotEmpty)
         .toSet();
     final dryRun = result[ArbTranslatorArgumentParser.dryRun] as bool? ?? false;
+    final sourceDir = result[ArbTranslatorArgumentParser.sourceDir] as String?;
+    final outputFileName = result[ArbTranslatorArgumentParser.outputFileName] as String;
 
     print('${'-' * 15}  $name $version  ${'-' * 15}');
 
@@ -44,6 +46,8 @@ void main(List<String> args) async {
       cacheDirectory: cachePath,
       locales: languageCodes == null || languageCodes.isEmpty ? null : languageCodes,
       dryRun: dryRun,
+      sourceDirectory: sourceDir,
+      outputFileName: outputFileName,
     );
 
     if (!cleanupResult.hasChanges) {

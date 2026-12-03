@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:arb_merge/arb_merge.dart';
 import 'package:console/console.dart';
 import 'package:path/path.dart' as path;
+import 'package:smart_arb_translator/src/cache_cleanup.dart';
 import 'package:smart_arb_translator/src/concurrency.dart';
 import 'package:smart_arb_translator/src/dart_code_generator.dart';
 import 'package:smart_arb_translator/src/file_operations.dart' as translator_file_ops;
@@ -206,6 +207,22 @@ class DirectoryProcessor {
         languageCodes.where((languageCode) => !_isSameLocale(languageCode, dartMainLocale)).toList(growable: false);
     if (translationLanguageCodes.length != languageCodes.length) {
       print('Protecting source locale "$dartMainLocale": skipping translation for matching language code(s).');
+    }
+
+    // Drop cached translations that still carry an internal placeholder
+    // sentinel: that text is always corrupted, and removing the entries makes
+    // the keys pending so they are retranslated below.
+    final corruptedCleanup = CacheCleanupService.removeCorruptedCachedTranslations(
+      cacheDirectory: effectiveOutputPath,
+      outputFileName: outputFileName,
+      locales: translationLanguageCodes,
+    );
+    if (corruptedCleanup.hasChanges) {
+      for (final locale in corruptedCleanup.removedKeysByLocale.keys.toList()..sort()) {
+        print(
+          'Removed ${corruptedCleanup.removedKeysByLocale[locale]!.length} corrupted cached translation(s) for $locale; they will be retranslated.',
+        );
+      }
     }
 
     for (final arbFile in arbFiles) {
