@@ -41,6 +41,21 @@ class TranslationService {
     r'__(?:[\s_-])*smart(?:[\s_-])*arb(?:[\s_-])*ph(?:[\s_-])*(\d+)(?:[\s_-])*__',
     caseSensitive: false,
   );
+  /// Matches a sentinel token that lost one or both leading underscores, for
+  /// example `SMART_ARB_PH_1__`. Providers sometimes mangle the leading
+  /// markers, usually by gluing the token to the previous token's trailing
+  /// `__`, which hides it from [_openAiPlaceholderVariantRegex] and leaves a
+  /// fragment behind after restoration.
+  static final RegExp _openAiMangledPlaceholderRegex = RegExp(
+    r'_{0,2}SMART_ARB_PH_(\d+)__',
+    caseSensitive: false,
+  );
+  /// Any leftover sentinel core after restoration is corruption, whatever the
+  /// exact mangling, and must never reach the cache.
+  static final RegExp _openAiCorruptedTokenRegex = RegExp(
+    r'smart_arb_ph',
+    caseSensitive: false,
+  );
   static final RegExp _comparisonWhitespaceRegex = RegExp(r'\s+');
   static final RegExp _comparisonPlaceholderRegex = RegExp(r'\{[^}]+\}');
   static final RegExp _englishWordRegex = RegExp(r'[A-Za-z]{3,}');
@@ -1312,6 +1327,13 @@ class TranslationService {
         translation = translation.replaceAll(token, '{$placeholderName}');
       });
 
+      if (_openAiCorruptedTokenRegex.hasMatch(translation)) {
+        throw _LlmFormatException(
+          _LlmFormatErrorKind.placeholder,
+          '$providerLabel left a corrupted placeholder token in translation item ${i + 1}.',
+        );
+      }
+
       restoredTranslations.add(translation);
     }
 
@@ -1390,12 +1412,22 @@ class TranslationService {
   }
 
   static String _normalizeOpenAiPlaceholderTokens(String translation) {
-    return translation.replaceAllMapped(_openAiPlaceholderVariantRegex, (
+    // The variant pass runs first: its greedy separator run would otherwise
+    // swallow the join between two tokens once the mangled pass has made the
+    // second one canonical, un-mangling the first match in the process.
+    var normalized = translation.replaceAllMapped(_openAiPlaceholderVariantRegex, (
       match,
     ) {
       final tokenIndex = match.group(1);
       return '$_openAiPlaceholderTokenPrefix$tokenIndex$_openAiPlaceholderTokenSuffix';
     });
+    normalized = normalized.replaceAllMapped(_openAiMangledPlaceholderRegex, (
+      match,
+    ) {
+      final tokenIndex = match.group(1);
+      return '$_openAiPlaceholderTokenPrefix$tokenIndex$_openAiPlaceholderTokenSuffix';
+    });
+    return normalized;
   }
 
   static void _assertKnownOpenAiPlaceholders({

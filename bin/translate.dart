@@ -27,11 +27,15 @@ Future<void> main(List<String> args) async {
           .where((code) => code.isNotEmpty)
           .toSet();
       final dryRun = result[ArbTranslatorArgumentParser.dryRun] as bool? ?? false;
+      final sourceDir = result[ArbTranslatorArgumentParser.sourceDir] as String?;
+      final outputFileName = result[ArbTranslatorArgumentParser.outputFileName] as String;
 
       final cleanupResult = CacheCleanupService.cleanCorruptedCache(
         cacheDirectory: cacheDirectory,
         locales: languageCodes == null || languageCodes.isEmpty ? null : languageCodes,
         dryRun: dryRun,
+        sourceDirectory: sourceDir,
+        outputFileName: outputFileName,
       );
 
       if (!cleanupResult.hasChanges) {

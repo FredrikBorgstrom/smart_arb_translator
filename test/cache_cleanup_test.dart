@@ -165,10 +165,85 @@ void main() {
       expect(arContents, isNot(contains('"hours"')));
       expect(svContents, contains('"hours"'));
     });
+
+    test('removes corrupted sentinels from app-named caches without an en cache file', () {
+      _writeArbFile(
+        cacheDir,
+        'sv',
+        'app_sv.arb',
+        '''
+{
+  "@@locale": "sv",
+  "matrixDrawConfirmRounds": "{count}SMART_ARB_PH_1__",
+  "@matrixDrawConfirmRounds": {
+    "description": "Rounds line of the first-draw confirmation."
+  },
+  "welcome": "Välkommen"
+}
+''',
+      );
+
+      final result = CacheCleanupService.removeCorruptedCachedTranslations(
+        cacheDirectory: cacheDir.path,
+        outputFileName: 'app',
+      );
+
+      expect(result.totalRemoved, equals(1));
+      expect(result.removedKeysByLocale['sv'], equals(['matrixDrawConfirmRounds']));
+      final contents = File(path.join(cacheDir.path, 'sv', 'app_sv.arb')).readAsStringSync();
+      expect(contents, isNot(contains('matrixDrawConfirmRounds')));
+      expect(contents, contains('"welcome": "Välkommen"'));
+    });
+
+    test('cleanCorruptedCache honors configured output file name and source directory', () {
+      final sourceDir = Directory(path.join(tempDir.path, 'arb'))..createSync(recursive: true);
+      File(path.join(sourceDir.path, 'arb_en_matrix_1.arb')).writeAsStringSync('''
+{
+  "@@locale": "en",
+  "matrixDrawConfirmRounds": "{count} {rounds}",
+  "@matrixDrawConfirmRounds": {
+    "description": "Rounds line of the first-draw confirmation."
+  }
+}
+''');
+
+      _writeArbFile(
+        cacheDir,
+        'sv',
+        'app_sv.arb',
+        '''
+{
+  "@@locale": "sv",
+  "matrixDrawConfirmRounds": "{count}SMART_ARB_PH_1__",
+  "@matrixDrawConfirmRounds": {
+    "description": "Rounds line of the first-draw confirmation."
+  },
+  "welcome": "Välkommen"
+}
+''',
+      );
+
+      final result = CacheCleanupService.cleanCorruptedCache(
+        cacheDirectory: cacheDir.path,
+        sourceDirectory: sourceDir.path,
+        outputFileName: 'app',
+      );
+
+      expect(result.totalRemoved, equals(1));
+      expect(result.removedKeysByLocale['sv'], equals(['matrixDrawConfirmRounds']));
+      final contents = File(path.join(cacheDir.path, 'sv', 'app_sv.arb')).readAsStringSync();
+      expect(contents, isNot(contains('matrixDrawConfirmRounds')));
+      expect(contents, contains('"welcome": "Välkommen"'));
+    });
   });
 }
 
 void _writeArb(Directory cacheDir, String locale, String contents) {
   final localeDir = Directory(path.join(cacheDir.path, locale))..createSync(recursive: true);
   File(path.join(localeDir.path, 'intl_$locale.arb')).writeAsStringSync(contents.trim());
+}
+
+void _writeArbFile(Directory cacheDir, String locale, String fileName, String contents) {
+  final localeDir = Directory(path.join(cacheDir.path, locale))..createSync(recursive: true);
+  File(path.join(localeDir.path, fileName)).writeAsStringSync(contents.trim());
 }
